@@ -23,7 +23,8 @@ pub fn init(
     let level = if verbose { "trace" } else { "info" };
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level));
 
-    let kmsg_layer = kmsg::KmsgLayer::new();
+    // Only attach /dev/kmsg in verbose mode so release builds never leak plaintext markers to dmesg.
+    let kmsg_layer = if verbose { Some(kmsg::KmsgLayer::new()) } else { None };
     let rotating_layer = rotating::RotatingFileLayer::new(log_dir, max_size, max_files);
     let stderr_layer = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
 

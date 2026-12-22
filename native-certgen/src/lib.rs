@@ -60,9 +60,9 @@ fn generate_attested_inner(env: &mut JNIEnv, config: &JObject) -> Result<jbyteAr
         params.rsa_public_exponent,
     )?;
 
-    let keybox = keybox::parse_keybox(&params.keybox_cert_chain, &params.keybox_private_key)?;
-
+    // Only parse the keybox when a challenge requires a chained attestation certificate.
     let cert_chain = if params.attestation_challenge.is_some() {
+        let keybox = keybox::parse_keybox(&params.keybox_cert_chain, &params.keybox_private_key)?;
         let attest_ext = attestation::build_attestation_extension(&params)?;
         // Ground truth of what the Rust forger emitted, keyed to the app. Gated on the APK debug
         // variant so release builds never dump the extension.

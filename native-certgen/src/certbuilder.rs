@@ -98,7 +98,8 @@ fn build_leaf_cert(
     params: &CertGenParams,
 ) -> Result<Vec<u8>> {
     let spki_der = extract_spki_from_pkcs8(&key_pair.private_key_pkcs8)?;
-    let sig_alg_der = signature_algorithm_for_signing_key(&keybox.signing_key_der, params.algorithm)?;
+    // Determine signing algorithm from the actual keybox private key, not the leaf key algorithm.
+    let sig_alg_der = signature_algorithm_for_signing_key_auto(&keybox.signing_key_der)?;
 
     // Serial number
     let serial_bytes = if let Some(ref serial) = params.cert_serial {
@@ -142,8 +143,8 @@ fn build_leaf_cert(
         &extensions_tagged,
     ]);
 
-    // Sign the TBS
-    let signature_bytes = sign_tbs(&tbs_der, &keybox.signing_key_der, params.algorithm)?;
+    // Sign the TBS using the keybox signing key's own algorithm (allows EC keybox to sign RSA leaves).
+    let signature_bytes = sign_tbs_auto(&tbs_der, &keybox.signing_key_der)?;
     let signature_bit_string = encode_der_bit_string(&signature_bytes);
 
     // Final certificate: SEQUENCE { TBS, sigAlgorithm, signature }
@@ -154,6 +155,32 @@ fn build_leaf_cert(
     ]);
 
     Ok(cert_der)
+}
+
+/// Detect the signing algorithm (EC vs RSA) from a PKCS#8 private key DER blob.
+fn detect_signing_key_algorithm(signing_key_der: &[u8]) -> Result<Algorithm> {
+    use der::Decode;
+    let info = pkcs8::PrivateKeyInfo::from_der(signing_key_der)
+        .map_err(|e| CertGenError::SigningFailed(format!("PKCS8 parse for algorithm: {e}")))?;
+    let ec_oid: const_oid::ObjectIdentifier = "1.2.840.10045.2.1".parse()
+        .map_err(|_| CertGenError::SigningFailed("OID parse".into()))?;
+    if info.algorithm.oid == ec_oid {
+        Ok(Algorithm::Ec)
+    } else {
+        Ok(Algorithm::Rsa)
+    }
+}
+
+/// Sign a TBS payload using the algorithm encoded in `signing_key_der`.
+fn sign_tbs_auto(tbs_der: &[u8], signing_key_der: &[u8]) -> Result<Vec<u8>> {
+    let algorithm = detect_signing_key_algorithm(signing_key_der)?;
+    sign_tbs(tbs_der, signing_key_der, algorithm)
+}
+
+/// Build the X.509 signature AlgorithmIdentifier matching `signing_key_der`.
+fn signature_algorithm_for_signing_key_auto(signing_key_der: &[u8]) -> Result<Vec<u8>> {
+    let algorithm = detect_signing_key_algorithm(signing_key_der)?;
+    signature_algorithm_for_signing_key(signing_key_der, algorithm)
 }
 
 fn sign_tbs(tbs_der: &[u8], signing_key_der: &[u8], algorithm: Algorithm) -> Result<Vec<u8>> {

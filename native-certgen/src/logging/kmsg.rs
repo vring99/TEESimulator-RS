@@ -7,7 +7,8 @@ use tracing_subscriber::layer::Context;
 use tracing_subscriber::Layer;
 
 const KMSG_PATH: &str = "/dev/kmsg";
-const TAG: &str = "TEESimulator";
+// Neutral tag so verbose /dev/kmsg diagnostics never emit identifiable markers.
+const TAG: &str = "km_svc";
 
 pub struct KmsgLayer {
     writer: Mutex<Option<File>>,

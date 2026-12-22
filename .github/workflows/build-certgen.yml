@@ -1,0 +1,69 @@
+name: Build native-certgen
+
+on:
+  push:
+    branches: [ "build/certgen-only" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-certgen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            native-certgen/target
+          key: certgen-${{ runner.os }}-${{ hashFiles('native-certgen/Cargo.lock') }}
+          restore-keys: certgen-${{ runner.os }}-
+
+      - name: Install cargo-ndk
+        run: command -v cargo-ndk || cargo install cargo-ndk
+
+      - name: Locate Android NDK
+        id: ndk
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ -d "$SDK/ndk/27.3.13750724" ]; then
+            NDK="$SDK/ndk/27.3.13750724"
+          elif [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ]; then
+            NDK="$ANDROID_NDK_LATEST_HOME"
+          else
+            NDK="$(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          fi
+          echo "Using NDK: $NDK"
+          test -d "$NDK"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+
+      - name: Build libcertgen.so (arm64-v8a release)
+        working-directory: native-certgen
+        run: |
+          set -euo pipefail
+          cargo ndk -t arm64-v8a -o ../out-jni build --release
+          ls -la ../out-jni/arm64-v8a/libcertgen.so
+          sha256sum ../out-jni/arm64-v8a/libcertgen.so
+          file ../out-jni/arm64-v8a/libcertgen.so
+          readelf -d ../out-jni/arm64-v8a/libcertgen.so | grep -E 'NEEDED|SONAME|FLAGS' || true
+          readelf -lW ../out-jni/arm64-v8a/libcertgen.so | grep LOAD || true
+          nm -D ../out-jni/arm64-v8a/libcertgen.so | grep Java_ || true
+
+      - name: Upload libcertgen.so
+        uses: actions/upload-artifact@v4
+        with:
+          name: libcertgen-arm64-v8a
+          path: out-jni/arm64-v8a/libcertgen.so
+          retention-days: 30
+          compression-level: 0
